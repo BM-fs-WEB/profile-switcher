@@ -1,0 +1,9 @@
+# 统一换行：仓库里存 LF，Windows 检出时也不折腾；二进制别乱改
+* text=auto
+*.py text eol=lf
+*.md text eol=lf
+*.spec text eol=lf
+*.yml text eol=lf
+*.ico binary
+*.png binary
+*.jpg binary

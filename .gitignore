@@ -1,0 +1,54 @@
+# ---- 依赖（本项目没有 node 依赖，但防止以后误入）----
+node_modules/
+venv/
+.venv/
+env/
+*.egg-info/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---- PyInstaller：产物与中间件不入库，spec 是构建脚本要留 ----
+build/*
+!build/*.spec
+dist/
+dist-dir/
+*.toc
+
+# ---- 密钥 / 本机配置：绝不入库 ----
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+secrets.json
+config.json
+
+# ---- 本地数据库 ----
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# ---- 日志 / 缓存 / 临时文件 ----
+*.log
+logs/
+.cache/
+tmp/
+temp/
+*.bak-*
+*.tmp
+*.swp
+
+# ---- 系统垃圾 ----
+.DS_Store
+Thumbs.db
+desktop.ini
