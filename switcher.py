@@ -38,6 +38,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+__version__ = "1.0.2"
+
 # --------------------------------------------------------------------------
 # 路径与配置
 # --------------------------------------------------------------------------
@@ -1155,6 +1157,7 @@ def build_state(cfg=None):
     for p in profs:
         p["strayPids"] = (strays.get(p["name"]) or {}).get("pids") or []
     data = {
+        "version": __version__,
         "profiles": profs,
         "mode": cfg.get("mode", "coexist"),
         "rememberMode": cfg.get("rememberMode", False),
@@ -2358,7 +2361,8 @@ def make_handler(cfg_holder, wm=None):
                 self._json(403, {"ok": False, "error": "只接受面板本体的请求"})
                 return
             if path in ("/", "/index.html"):
-                self._send(200, UI_HTML, "text/html; charset=utf-8")
+                self._send(200, UI_HTML.replace("{{VER}}", __version__),
+                       "text/html; charset=utf-8")
             elif path.startswith("/assets/"):
                 root = os.path.abspath(ASSETS_DIR)
                 fn = os.path.abspath(os.path.join(root, path[len("/assets/"):]))
@@ -2425,7 +2429,8 @@ def make_handler(cfg_holder, wm=None):
                             name = unquote(kv[5:])
                 self._json(200, list_sessions(name, cfg_holder["cfg"]))
             elif path == "/api/ui":
-                self._send(200, UI_HTML, "text/html; charset=utf-8")
+                self._send(200, UI_HTML.replace("{{VER}}", __version__),
+                       "text/html; charset=utf-8")
             else:
                 self._json(404, {"ok": False, "error": "not found"})
 
@@ -3941,7 +3946,7 @@ UI_HTML = r"""<!DOCTYPE html>
 <div class="wrap">
   <div class="head">
     <div>
-      <h1>DSH 多档案切换台</h1>
+      <h1>DSH 多档案切换台<span style="font-size:12px;font-weight:400;color:#8a8f98;margin-left:8px;vertical-align:middle;">v{{VER}}</span></h1>
       <div class="sub">工作 / 养鱼，双系统双空间 · 独占二选一，共存全都要 · 每个档案一个独立窗口</div>
     </div>
     <div class="row" style="gap:8px;">
@@ -5443,6 +5448,8 @@ def main():
     ap.add_argument("--port", type=int, default=None, help="切换台自身端口，默认取配置/3400")
     ap.add_argument("--browser", action="store_true", help="退回系统浏览器模式（不开原生窗口）")
     ap.add_argument("--no-open", action="store_true", help="不自动打开界面（只跑服务）")
+    ap.add_argument("--version", action="version",
+                    version="dsh-profile-switcher " + __version__)
     args = ap.parse_args()
 
     cfg = load_config()
@@ -5477,7 +5484,8 @@ def main():
     handler = make_handler(cfg_holder, wm)
     server = _QuietServer(("127.0.0.1", port), handler)
     url = "http://127.0.0.1:%d/" % port
-    _log("DSH 多档案切换台已启动: %s（%s）" % (url, "原生窗口" if wm.enabled else "浏览器"))
+    _log("DSH 多档案切换台 v%s 已启动: %s（%s）"
+         % (__version__, url, "原生窗口" if wm.enabled else "浏览器"))
     _log("DSH_HOME=%s" % cfg.get("dshHome", ""))
 
     if wm.enabled:

@@ -41,7 +41,7 @@
 - exe 没有代码签名，SmartScreen 可能拦一下：**更多信息 → 仍要运行**。介意的话按下面自己构建。
 - 默认端口 `3400`，只监听 `127.0.0.1`。
 - 校验（可选）：`sha256sum dsh-profile-switcher.exe` 应得到
-  `5f88b14ef93d396a771115f1267220e05ec090cd8a93be1ff635083459e0b98f`（Windows 用 `certutil -hashfile dsh-profile-switcher.exe SHA256`；每版都会变，以对应 Release 说明为准）。
+  `187a6ef7ca0e9746eb1055f271d829d1bf5f4158ea7865990e8cfa4c585cd41e`（Windows 用 `certutil -hashfile dsh-profile-switcher.exe SHA256`；每版都会变，以对应 Release 说明为准）。
 
 ### 方式二：从源码跑
 
