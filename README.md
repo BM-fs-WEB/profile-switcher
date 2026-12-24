@@ -31,7 +31,7 @@
 
 ### 方式一：下载 exe（Windows 10/11）
 
-1. 到 Releases 下载 `dsh-profile-switcher.exe`；
+1. 直接下载：[dsh-profile-switcher.exe](https://github.com/BM-fs-WEB/profile-switcher/releases/latest/download/dsh-profile-switcher.exe)（约 14 MB，单文件）；
 2. 双击运行，第一次会让你选「独占」还是「共存」；
 3. 面板里点「启动」或「切换到此」。
 
@@ -40,6 +40,8 @@
 - 需要 WebView2。Win11 自带；Win10 没装时会自动退回用默认浏览器打开面板。
 - exe 没有代码签名，SmartScreen 可能拦一下：**更多信息 → 仍要运行**。介意的话按下面自己构建。
 - 默认端口 `3400`，只监听 `127.0.0.1`。
+- 校验（可选）：`sha256sum dsh-profile-switcher.exe` 应得到
+  `5f88b14ef93d396a771115f1267220e05ec090cd8a93be1ff635083459e0b98f`（Windows 用 `certutil -hashfile dsh-profile-switcher.exe SHA256`；每版都会变，以对应 Release 说明为准）。
 
 ### 方式二：从源码跑
 

@@ -28,6 +28,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -312,23 +313,39 @@ def load_config():
     return cfg
 
 
+_CFG_LOCK = threading.RLock()
+
+
 def save_config(cfg):
-    """先留 .bak，再写临时文件后原子替换：写一半被杀也能从 .bak 捞回来。"""
-    ensure_dirs()
-    try:
-        if os.path.exists(CONFIG_PATH) and os.path.getsize(CONFIG_PATH) > 2:
-            shutil.copyfile(CONFIG_PATH, CONFIG_BAK)
-    except Exception:
-        pass
-    tmp = CONFIG_PATH + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-        f.flush()
+    """先留 .bak，再写临时文件后原子替换：写一半被杀也能从 .bak 捞回来。
+
+    面板是 ThreadingHTTPServer，并发保存若都写同一个 config.json.tmp，
+    轻则互相覆盖字段，重则读到半截文件；这里串行化，临时名再带线程号，
+    彻底避开撞车。
+    """
+    with _CFG_LOCK:
+        ensure_dirs()
         try:
-            os.fsync(f.fileno())
+            if os.path.exists(CONFIG_PATH) and os.path.getsize(CONFIG_PATH) > 2:
+                shutil.copyfile(CONFIG_PATH, CONFIG_BAK)
         except Exception:
             pass
-    os.replace(tmp, CONFIG_PATH)
+        tmp = "%s.tmp-%d-%d" % (CONFIG_PATH, os.getpid(), threading.get_ident())
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cfg, f, ensure_ascii=False, indent=2)
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except Exception:
+                    pass
+            os.replace(tmp, CONFIG_PATH)
+        finally:
+            if os.path.exists(tmp):
+                try:
+                    os.remove(tmp)
+                except Exception:
+                    pass
 
 
 # --------------------------------------------------------------------------
@@ -770,6 +787,34 @@ def _needs_install(name, cfg):
     return bool(deps)
 
 
+# 会动进程 / 档案数据的操作共用这把锁：同一时刻只放一个进来，后来的立刻
+# 拿到「忙」的回复，而不是排队干等。用 RLock 是因为切换内部会再调 start/stop。
+_OP_LOCK = threading.RLock()
+_OP_NOW = {}
+
+
+def _op(label):
+    """给重操作加锁：并发时直接回忙碌，避免连点把两个档案同时拉起来。"""
+    def deco(fn):
+        def wrapper(*args, **kwargs):
+            if not _OP_LOCK.acquire(False):
+                return {"ok": False, "busy": True,
+                        "error": "「%s」正在进行，等它结束再点"
+                                 % (_OP_NOW.get("label") or "另一个操作")}
+            prev = _OP_NOW.get("label")
+            _OP_NOW["label"] = label
+            try:
+                return fn(*args, **kwargs)
+            finally:
+                _OP_NOW["label"] = prev
+                _OP_LOCK.release()
+        wrapper.__name__ = fn.__name__
+        wrapper.__doc__ = fn.__doc__
+        return wrapper
+    return deco
+
+
+@_op("启动档案")
 def start_profile(name, cfg=None):
     cfg = cfg or load_config()
     entry = cfg["profiles"].get(name)
@@ -859,6 +904,7 @@ def start_profile(name, cfg=None):
     return {"ok": True, "port": actual_port, "app": app, "url": url}
 
 
+@_op("停止档案")
 def stop_profile(name, cfg=None):
     cfg = cfg or load_config()
     entry = cfg["profiles"].get(name)
@@ -961,6 +1007,7 @@ def _mark_switch(cfg, name):
                          "at": int(time.time()), "mode": cfg.get("mode", "coexist")}
 
 
+@_op("切换档案")
 def switch_to(name, cfg=None):
     cfg = cfg or load_config()
     mode = cfg.get("mode", "coexist")
@@ -1609,6 +1656,7 @@ def isolate_existing_profile(name, cfg=None, fresh_workspace=False):
             "workspace": face_workspace_dir(name, cfg) if fresh_workspace else ""}
 
 
+@_op("清历史")
 def clear_face_history(name, cfg=None):
     """只清「这一面自己」的历史：整份 store 挪进 faces/.removed 备份，再建空的。
 
@@ -1682,6 +1730,7 @@ def _snap_files(name, cfg):
                   if f.startswith(pref) and f.endswith(".zip"))
 
 
+@_op("拍快照")
 def snapshot_profile(name, cfg=None, stop=True):
     """给一面拍存档：只打包它自己的 sessions / storages（不碰共用区）。
 
@@ -1710,8 +1759,9 @@ def snapshot_profile(name, cfg=None, stop=True):
         sid = "%s-%s-%d" % (name, time.strftime("%Y%m%d-%H%M%S"), seq)
         path = os.path.join(root, sid + ".zip")
     files = 0
+    tmp_zip = path + ".part"
     try:
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+        with zipfile.ZipFile(tmp_zip, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
             z.writestr("manifest.json", json.dumps(
                 {"name": name, "at": time.strftime("%Y-%m-%d %H:%M:%S")},
                 ensure_ascii=False))
@@ -1721,7 +1771,12 @@ def snapshot_profile(name, cfg=None, stop=True):
                         fp = os.path.join(dirpath, fn)
                         z.write(fp, os.path.relpath(fp, base).replace("\\", "/"))
                         files += 1
+        os.replace(tmp_zip, path)    # 打完整才转正，半成品不会混进快照列表
     except Exception as e:
+        try:
+            os.remove(tmp_zip)       # 失败就清干净，别留个坏存档
+        except Exception:
+            pass
         return {"ok": False, "error": "打包失败：%s" % e}
     keep = max(1, min(50, int(cfg.get("snapKeep") or 10)))
     for old in _snap_files(name, cfg)[:-keep]:    # 每面只留最近 keep 份（设置里可改）
@@ -1763,6 +1818,7 @@ def _safe_extract(z, dest):
         z.extract(m, root)
 
 
+@_op("回滚快照")
 def restore_snapshot(name, sid, cfg=None):
     """回到某个存档：当前数据先挪进 .removed 备份，再解包回去。"""
     cfg = cfg or load_config()
@@ -2260,7 +2316,6 @@ def make_handler(cfg_holder, wm=None):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", "*")
             if "text/html" in ctype or "json" in ctype:
                 self.send_header("Cache-Control", "no-store, must-revalidate")
                 self.send_header("Pragma", "no-cache")
@@ -2376,14 +2431,20 @@ def make_handler(cfg_holder, wm=None):
 
         def _recv_bundle(self, cfg):
             """完整包是二进制上传：不能走 _read_body，否则流被当 json 读掉就没了。"""
-            n = int(self.headers.get("Content-Length", "0") or "0")
+            try:
+                n = int(self.headers.get("Content-Length", "0") or "0")
+            except Exception:
+                n = 0
             if n <= 0:
                 self._json(400, {"ok": False, "error": "没收到文件"})
                 return
-            tmp = os.path.join(os.environ.get("TEMP") or ".",
-                               "dsh-upload-%d.zip" % int(time.time() * 1000))
+            if n > 512 * 1048576:
+                self._json(413, {"ok": False,
+                                 "error": "档案包超过 512 MB，请在源机器上精简后再传"})
+                return
+            fd, tmp = tempfile.mkstemp(prefix="dsh-upload-", suffix=".zip")
             try:
-                with open(tmp, "wb") as f:
+                with os.fdopen(fd, "wb") as f:
                     left = n
                     while left > 0:
                         chunk = self.rfile.read(min(1048576, left))
@@ -3446,6 +3507,7 @@ def open_folder(which, cfg=None):
     return {"ok": True, "path": p}
 
 
+@_op("导入档案包")
 def import_bundle(zip_path, cfg=None):
     """导入完整包（export_bundle 的产物）：整面恢复，不做任何合并。
 

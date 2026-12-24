@@ -3,6 +3,12 @@
 import importlib.util
 import os
 import sys
+import tempfile
+
+# 先把自己指到临时目录再导入被测模块：直接 import 会让 load_config() 在
+# 真的 %APPDATA% 下建目录写 config.json，把用户的配置搅了。
+_TMP_HOME = tempfile.mkdtemp(prefix="dsh-switch-test-")
+os.environ["DSH_SWITCHER_CONFIG"] = os.path.join(_TMP_HOME, "config.json")
 
 spec = importlib.util.spec_from_file_location(
     "switcher",
