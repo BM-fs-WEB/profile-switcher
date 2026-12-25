@@ -38,7 +38,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-__version__ = "1.0.3"
+__version__ = "1.0.4"
 
 # --------------------------------------------------------------------------
 # 路径与配置
@@ -2105,8 +2105,28 @@ def attach_windows(wm, name, result):
                 result["warn"] = warn
     if not url:
         return result
+    if result.get("warn") and not result.get("_restarted"):
+        # DSH 的访问令牌随进程走：进程跑久了令牌会失效，日志里就只剩旧值。
+        # 档案还在跑但令牌已废时，重启一次进程换新令牌（只自动试一次），
+        # 再用新日志里的令牌开窗口；不这样做，用户只能看到一个鉴权页。
+        try:
+            _log("档案 %s 令牌已失效，自动重启换新令牌" % name)
+            stop_profile(name)
+            time.sleep(1.0)
+            start_profile(name)
+            url2, warn2 = _profile_url(name, result.get("port") or 0)
+            result["_restarted"] = True
+            result.pop("warn", None)
+            result["url"] = url2
+            if warn2:
+                result["warn"] = warn2
+                return result
+            result["opened"] = wm.open(name, url2)
+            return result
+        except Exception as e:
+            _log("自动重启换令牌失败 %s: %s" % (name, e))
+        return result
     if result.get("warn"):
-        # token 拿不到/已失效：开出去也是鉴权页，干脆不开，让界面把原因说清楚
         return result
     result["opened"] = wm.open(name, url)
     if not result["opened"]:
