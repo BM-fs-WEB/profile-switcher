@@ -38,7 +38,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-__version__ = "1.0.2"
+__version__ = "1.0.3"
 
 # --------------------------------------------------------------------------
 # 路径与配置
@@ -984,22 +984,24 @@ def _profile_url(name, port):
     # 刚被切换台拉起的档案，那行 token 可能晚一两秒才落盘，轮询等一下。
     # 注意：日志里还有上一次运行的旧 token，只「找到就算」会拿旧值去试而误判失效，
     # 必须一直等到某个 token 实探有效为止。
-    for _ in range(10):
+    last_port = port
+    for _ in range(24):
         tail = _read_tail(logpath(name))
         if "token=" not in tail:
             tail = _read_tail(native)
-        # 取最后一条：同一档案重启会追加新 token 行，老的已失效
-        found = re.findall(r"[?&]token=([A-Za-z0-9_\-]+)", tail)
+        # 取最后一条：同一档案重启会追加新 token 行，老的已失效。
+        # 端口也一起取：端口被占时 DSH 会落到别的端口，用配置里的端口实探会假失效。
+        found = re.findall(r"(?:127\.0\.0\.1|localhost):(\d+)/?\?token=([A-Za-z0-9_\-]+)", tail)
         if found:
-            token = found[-1]
-            if _token_works(port, token):
-                return "http://127.0.0.1:%d/?token=%s" % (port, token), ""
+            last_port, token = found[-1]
+            if _token_works(int(last_port), token):
+                return "http://127.0.0.1:%s/?token=%s" % (last_port, token), ""
         time.sleep(0.5)
     if not token:
         return bare, ("该档案不是切换台拉起的（由 DSH 桌面端管理），拿不到这次的访问 token。"
                       "在这个浏览器登录过它就点「打开」；没登录过请先用 DSH 打印的 URL 开一次。")
-    return bare, ("日志里的访问 token 已失效（档案重启过，或不是切换台拉起的）。"
-                  "在这个浏览器登录过它就点「打开」；没登录过请先用 DSH 打印的 URL 开一次。")
+    return bare, ("这一面还没打印出有效的访问 token（多半是刚启动、还没起来，也可能端口被占）。"
+                  "窗口先不开了，避免停在鉴权页；稍等几秒再点一次「启动」。")
 
 
 def _mark_switch(cfg, name):
@@ -2102,6 +2104,9 @@ def attach_windows(wm, name, result):
             if warn:
                 result["warn"] = warn
     if not url:
+        return result
+    if result.get("warn"):
+        # token 拿不到/已失效：开出去也是鉴权页，干脆不开，让界面把原因说清楚
         return result
     result["opened"] = wm.open(name, url)
     if not result["opened"]:

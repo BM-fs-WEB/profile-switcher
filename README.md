@@ -56,7 +56,7 @@
 exe 没有代码签名，SmartScreen 可能拦一下：**更多信息 → 仍要运行**。介意就自己构建。
 
 校验（可选）：`sha256sum dsh-profile-switcher.exe` 应得到
-`187a6ef7ca0e9746eb1055f271d829d1bf5f4158ea7865990e8cfa4c585cd41e`（Windows 用 `certutil -hashfile dsh-profile-switcher.exe SHA256`；每版都会变，以对应 Release 说明为准）。
+`151153d62a998f196e206906b90774107750eae5fc2aa576370768da1253f58a`（Windows 用 `certutil -hashfile dsh-profile-switcher.exe SHA256`；每版都会变，以对应 Release 说明为准）。
 
 ## 这是什么
 
